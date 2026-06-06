@@ -42,7 +42,21 @@ self.addEventListener('fetch', (event) => {
   // Skip non-GET requests
   if (event.request.method !== 'GET') return;
 
-  // Network-first for Google Apps Script API
+  // Network-only for Vercel Serverless proxy API (avoid caching dynamic data)
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(
+      fetch(event.request)
+        .catch(() => {
+          return new Response(
+            JSON.stringify({ status: 'offline', data: null }),
+            { headers: { 'Content-Type': 'application/json' } }
+          );
+        })
+    );
+    return;
+  }
+
+  // Network-first for Google Apps Script API (direct access fallback)
   if (url.hostname === 'script.google.com' || url.hostname === 'script.googleusercontent.com') {
     event.respondWith(
       fetch(event.request)

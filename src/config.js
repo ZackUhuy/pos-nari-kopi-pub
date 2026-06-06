@@ -3,11 +3,15 @@
  * Ganti API_URL dengan URL Web App dari Google Apps Script Anda.
  */
 export const CONFIG = {
-  // Google Apps Script Web App URL
-  API_URL: import.meta.env.VITE_API_URL || '',
+  // Google Apps Script Web App URL — Use Vercel Serverless proxy in production, direct connection in development
+  API_URL: import.meta.env.DEV
+    ? (import.meta.env.VITE_API_URL || '')
+    : `${window.location.origin}/api/proxy`,
 
-  // API Secret — HARUS SAMA dengan API_SECRET di Code.gs
-  API_SECRET: import.meta.env.VITE_API_SECRET || '',
+  // API Secret — Only used in development (in production, Vercel proxy handles this)
+  API_SECRET: import.meta.env.DEV
+    ? (import.meta.env.VITE_API_SECRET || '')
+    : '',
 
   // Nama toko (digunakan di struk & header)
   STORE_NAME: 'Nari Kopi',
