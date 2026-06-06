@@ -538,3 +538,45 @@ function testLogin() {
   var result = loginUser('owner', 'nari1234');
   Logger.log(JSON.stringify(result));
 }
+
+/**
+ * ============================================
+ * TAMBAH USER BARU — Jalankan dari editor
+ * ============================================
+ * Ganti parameter di bawah, lalu klik Run.
+ *
+ * Contoh:
+ *   addUser('kasir2', 'password123', 'karyawan', 'Kasir Dua')
+ *   addUser('bos', 'rahasia456', 'owner', 'Owner Kedua')
+ *
+ * Role yang valid: 'owner' atau 'karyawan'
+ */
+function addUser(username, password, role, nama) {
+  // ====== GANTI DATA DI SINI ======
+  username = username || 'kasir2';
+  password = password || 'kasir234';
+  role     = role     || 'karyawan';
+  nama     = nama     || 'Kasir 2';
+  // =================================
+
+  var sheet = getSheet(SHEET_USERS);
+  var data = sheet.getDataRange().getValues();
+
+  // Cek duplikat username
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0]).toLowerCase() === username.toLowerCase()) {
+      Logger.log('❌ Username "' + username + '" sudah ada!');
+      return;
+    }
+  }
+
+  sheet.appendRow([
+    username,
+    hashPassword(password),
+    role,
+    nama,
+    new Date().toISOString()
+  ]);
+
+  Logger.log('✅ User berhasil ditambahkan: ' + username + ' (' + role + ')');
+}
