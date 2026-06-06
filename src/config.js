@@ -6,6 +6,9 @@ export const CONFIG = {
   // Google Apps Script Web App URL
   API_URL: 'https://script.google.com/macros/s/AKfycby_JfyXahCNq34YYW2wA_nB0FWzJ2aRwl2C3SwwClBKeCbpze7zKCay-MU7EIPCXzbMmw/exec',
 
+  // API Secret — HARUS SAMA dengan API_SECRET di Code.gs
+  API_SECRET: 'NARI-2025-s3cR3tK3y-CHANGE-THIS',
+
   // Nama toko (digunakan di struk & header)
   STORE_NAME: 'Nari Kopi',
   STORE_TAGLINE: 'Rasa yang Menyentuh Bumi',

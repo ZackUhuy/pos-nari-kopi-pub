@@ -11,16 +11,18 @@
  *    - "sheet_users" dengan header: Username | Password | Role | Nama | CreatedAt
  * 3. Buka Extensions > Apps Script
  * 4. Paste semua kode ini ke Code.gs
- * 5. Ganti SPREADSHEET_ID di bawah dengan ID spreadsheet Anda
+ * 5. Ganti SPREADSHEET_ID dan API_SECRET di bawah
  * 6. Deploy > New Deployment > Web App
  *    - Execute as: Me
  *    - Who has access: Anyone
  * 7. Copy URL Web App dan paste ke config.js di proyek web
  * 8. Jalankan setupSheets() sekali untuk membuat sheet + akun default
  *
- * CATATAN: Semua operasi (termasuk write) dilakukan melalui doGet
- * karena fetch() browser melakukan 302 redirect yang menghilangkan
- * POST body. Data dikirim via query parameter `payload`.
+ * KEAMANAN:
+ * - Semua request harus menyertakan API_SECRET (shared key)
+ * - Write operations memerlukan auth token (didapat saat login)
+ * - Rate limiting: max 10 request/menit per action
+ * - Auth token expired setelah 24 jam
  */
 
 // ======= KONFIGURASI =======
@@ -29,18 +31,139 @@ const SHEET_MENU = 'sheet_menu';
 const SHEET_TRANSAKSI = 'sheet_transaksi';
 const SHEET_USERS = 'sheet_users';
 
+// Shared secret antara frontend & backend — GANTI DENGAN STRING RANDOM ANDA
+const API_SECRET = 'NARI-2025-s3cR3tK3y-CHANGE-THIS';
+
+// Rate limit: max requests per menit per action
+const RATE_LIMIT = 10;
+
+// Token expiry: 24 jam (dalam ms)
+const TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000;
+
+// ======= SECURITY HELPERS =======
+
+/**
+ * Validate API secret key
+ */
+function validateApiSecret(secret) {
+  return secret === API_SECRET;
+}
+
+/**
+ * Generate a secure random auth token
+ */
+function generateAuthToken() {
+  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  var token = '';
+  for (var i = 0; i < 48; i++) {
+    token += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return token;
+}
+
+/**
+ * Store auth token in PropertiesService (server-side, not accessible from client)
+ */
+function storeAuthToken(username, token) {
+  var props = PropertiesService.getScriptProperties();
+  var tokenData = JSON.stringify({
+    username: username,
+    createdAt: new Date().getTime()
+  });
+  props.setProperty('token_' + token, tokenData);
+}
+
+/**
+ * Validate auth token — returns username if valid, null if invalid/expired
+ */
+function validateAuthToken(token) {
+  if (!token) return null;
+
+  var props = PropertiesService.getScriptProperties();
+  var raw = props.getProperty('token_' + token);
+  if (!raw) return null;
+
+  try {
+    var tokenData = JSON.parse(raw);
+    var elapsed = new Date().getTime() - tokenData.createdAt;
+
+    // Check expiry
+    if (elapsed > TOKEN_EXPIRY_MS) {
+      // Token expired — clean up
+      props.deleteProperty('token_' + token);
+      return null;
+    }
+
+    return tokenData.username;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Revoke auth token (for logout)
+ */
+function revokeAuthToken(token) {
+  if (!token) return;
+  var props = PropertiesService.getScriptProperties();
+  props.deleteProperty('token_' + token);
+}
+
+/**
+ * Rate limiting using CacheService
+ * Returns true if under limit, false if exceeded
+ */
+function checkRateLimit(action) {
+  var cache = CacheService.getScriptCache();
+  var key = 'rate_' + action + '_' + getApproxClientId();
+  var current = cache.get(key);
+
+  if (current === null) {
+    cache.put(key, '1', 60); // expires in 60 seconds
+    return true;
+  }
+
+  var count = parseInt(current, 10);
+  if (count >= RATE_LIMIT) {
+    return false; // Rate limit exceeded
+  }
+
+  cache.put(key, String(count + 1), 60);
+  return true;
+}
+
+/**
+ * Approximate client identification for rate limiting
+ * (GAS doesn't expose IP, so we use a hash of available info)
+ */
+function getApproxClientId() {
+  // In GAS Web App context, we can't get real IP
+  // Use a simplified approach — rate limit per action globally
+  return 'global';
+}
+
 // ======= MAIN HANDLER =======
 
 /**
  * Handle ALL requests via GET
- * Write operations receive data through the `payload` query parameter.
  */
 function doGet(e) {
   try {
     var action = e.parameter.action || '';
+    var secret = e.parameter.secret || '';
     var payload = {};
 
-    // Parse payload if exists (contains JSON data for write operations)
+    // 1. Validate API secret on ALL requests
+    if (!validateApiSecret(secret)) {
+      return jsonResponse({ status: 'error', message: 'Akses ditolak: API key tidak valid' });
+    }
+
+    // 2. Rate limiting
+    if (!checkRateLimit(action)) {
+      return jsonResponse({ status: 'error', message: 'Terlalu banyak permintaan. Coba lagi dalam 1 menit.' });
+    }
+
+    // 3. Parse payload
     if (e.parameter.payload) {
       try {
         payload = JSON.parse(e.parameter.payload);
@@ -49,36 +172,57 @@ function doGet(e) {
       }
     }
 
+    // 4. Extract auth token from payload (for write operations)
+    var authToken = payload.authToken || e.parameter.authToken || '';
+
     switch (action) {
-      // ---- AUTH Operations ----
+      // ---- AUTH (no token required, only API secret) ----
       case 'login':
         return jsonResponse(loginUser(payload.username, payload.password));
 
-      // ---- READ Operations ----
+      case 'logout':
+        revokeAuthToken(authToken);
+        return jsonResponse({ status: 'success', message: 'Logged out' });
+
+      // ---- READ Operations (API secret only) ----
       case 'getMenu':
         return jsonResponse(getMenu());
 
       case 'getTransactions':
-        return jsonResponse(getTransactions(e.parameter.date || payload.date));
+        return jsonResponse(requireAuth(authToken, function() {
+          return getTransactions(e.parameter.date || payload.date);
+        }));
 
       case 'getDashboard':
-        return jsonResponse(getDashboard(e.parameter.date || payload.date));
+        return jsonResponse(requireAuth(authToken, function() {
+          return getDashboard(e.parameter.date || payload.date);
+        }));
 
-      // ---- WRITE Operations (data in payload) ----
+      // ---- WRITE Operations (API secret + auth token required) ----
       case 'addMenu':
-        return jsonResponse(addMenu(payload.item));
+        return jsonResponse(requireAuth(authToken, function() {
+          return addMenu(payload.item);
+        }));
 
       case 'updateMenu':
-        return jsonResponse(updateMenu(payload.item));
+        return jsonResponse(requireAuth(authToken, function() {
+          return updateMenu(payload.item);
+        }));
 
       case 'deleteMenu':
-        return jsonResponse(deleteMenu(payload.id));
+        return jsonResponse(requireAuth(authToken, function() {
+          return deleteMenu(payload.id);
+        }));
 
       case 'saveTransaction':
-        return jsonResponse(saveTransaction(payload.transaction));
+        return jsonResponse(requireAuth(authToken, function() {
+          return saveTransaction(payload.transaction);
+        }));
 
       case 'syncBatch':
-        return jsonResponse(syncBatch(payload.transactions));
+        return jsonResponse(requireAuth(authToken, function() {
+          return syncBatch(payload.transactions);
+        }));
 
       default:
         return jsonResponse({ status: 'error', message: 'Unknown action: ' + action });
@@ -89,26 +233,44 @@ function doGet(e) {
 }
 
 /**
- * Handle POST requests (fallback — may not receive body due to 302 redirect)
+ * Require valid auth token — wrapper for protected actions
+ */
+function requireAuth(token, callback) {
+  var username = validateAuthToken(token);
+  if (!username) {
+    return { status: 'error', message: 'Sesi tidak valid atau sudah kadaluarsa. Silakan login ulang.', code: 'AUTH_EXPIRED' };
+  }
+  return callback(username);
+}
+
+/**
+ * Handle POST requests (fallback)
  */
 function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
+
+    // Validate API secret
+    if (!validateApiSecret(body.secret)) {
+      return jsonResponse({ status: 'error', message: 'Akses ditolak: API key tidak valid' });
+    }
+
     var action = body.action;
+    var authToken = body.authToken || '';
 
     switch (action) {
       case 'login':
         return jsonResponse(loginUser(body.username, body.password));
       case 'addMenu':
-        return jsonResponse(addMenu(body.item));
+        return jsonResponse(requireAuth(authToken, function() { return addMenu(body.item); }));
       case 'updateMenu':
-        return jsonResponse(updateMenu(body.item));
+        return jsonResponse(requireAuth(authToken, function() { return updateMenu(body.item); }));
       case 'deleteMenu':
-        return jsonResponse(deleteMenu(body.id));
+        return jsonResponse(requireAuth(authToken, function() { return deleteMenu(body.id); }));
       case 'saveTransaction':
-        return jsonResponse(saveTransaction(body.transaction));
+        return jsonResponse(requireAuth(authToken, function() { return saveTransaction(body.transaction); }));
       case 'syncBatch':
-        return jsonResponse(syncBatch(body.transactions));
+        return jsonResponse(requireAuth(authToken, function() { return syncBatch(body.transactions); }));
       default:
         return jsonResponse({ status: 'error', message: 'Unknown POST action: ' + action });
     }
@@ -130,7 +292,7 @@ function hashPassword(password) {
 }
 
 /**
- * Login user — verify username + password
+ * Login user — verify credentials and return auth token
  */
 function loginUser(username, password) {
   if (!username || !password) {
@@ -148,12 +310,17 @@ function loginUser(username, password) {
     if (String(row[0]).toLowerCase() === String(username).toLowerCase()) {
       // Check password
       if (String(row[1]) === hashedInput) {
+        // Generate auth token
+        var token = generateAuthToken();
+        storeAuthToken(String(row[0]), token);
+
         return {
           status: 'success',
           data: {
             username: String(row[0]),
             role: String(row[2]),
             nama: String(row[3] || row[0]),
+            authToken: token, // Send token back to client
           },
         };
       } else {
@@ -181,7 +348,7 @@ function getMenu() {
   var items = [];
   for (var i = 1; i < data.length; i++) {
     var row = data[i];
-    if (!row[0]) continue; // skip empty rows
+    if (!row[0]) continue;
 
     items.push({
       id: String(row[0]),
@@ -232,7 +399,7 @@ function updateMenu(item) {
 
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(item.id)) {
-      var row = i + 1; // 1-indexed
+      var row = i + 1;
       sheet.getRange(row, 1, 1, 7).setValues([[
         item.id,
         item.kategori || data[i][1],
@@ -283,7 +450,6 @@ function saveTransaction(tx) {
 
   var sheet = getSheet(SHEET_TRANSAKSI);
 
-  // Check for duplicate (idempotent)
   if (isDuplicateTransaction(sheet, tx.idTransaksi)) {
     return { status: 'success', message: 'Transaction already exists (idempotent)' };
   }
@@ -318,7 +484,6 @@ function syncBatch(transactions) {
     var tx = transactions[t];
     if (!tx.idTransaksi) continue;
 
-    // Skip duplicates (idempotent)
     if (isDuplicateTransaction(sheet, tx.idTransaksi)) {
       skipped++;
       continue;
@@ -367,7 +532,6 @@ function getTransactions(dateStr) {
       ('0' + (txDate.getMonth() + 1)).slice(-2) + '-' +
       ('0' + txDate.getDate()).slice(-2);
 
-    // Filter by date if provided
     if (dateStr && txDateStr !== dateStr) continue;
 
     items.push({
@@ -413,9 +577,6 @@ function getDashboard(dateStr) {
 
 // ======= HELPER FUNCTIONS =======
 
-/**
- * Get a sheet by name
- */
 function getSheet(name) {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var sheet = ss.getSheetByName(name);
@@ -425,18 +586,12 @@ function getSheet(name) {
   return sheet;
 }
 
-/**
- * Create JSON response with CORS headers
- */
 function jsonResponse(data) {
   return ContentService
     .createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-/**
- * Check for duplicate transaction ID
- */
 function isDuplicateTransaction(sheet, idTransaksi) {
   var data = sheet.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) {
@@ -445,9 +600,6 @@ function isDuplicateTransaction(sheet, idTransaksi) {
   return false;
 }
 
-/**
- * Generate a simple ID
- */
 function generateId(prefix) {
   var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   var result = prefix + '-';
@@ -457,18 +609,11 @@ function generateId(prefix) {
   return result;
 }
 
-/**
- * ============================================
- * SETUP HELPER — Run once to create sheets
- * ============================================
- * Run this function manually from Apps Script editor
- * to auto-create the required sheets with headers
- * and default user accounts.
- */
+// ======= SETUP =======
+
 function setupSheets() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
 
-  // Create sheet_menu
   var menuSheet = ss.getSheetByName(SHEET_MENU);
   if (!menuSheet) {
     menuSheet = ss.insertSheet(SHEET_MENU);
@@ -479,7 +624,6 @@ function setupSheets() {
   menuSheet.getRange(1, 1, 1, 7).setFontWeight('bold');
   menuSheet.setFrozenRows(1);
 
-  // Create sheet_transaksi
   var txSheet = ss.getSheetByName(SHEET_TRANSAKSI);
   if (!txSheet) {
     txSheet = ss.insertSheet(SHEET_TRANSAKSI);
@@ -490,7 +634,6 @@ function setupSheets() {
   txSheet.getRange(1, 1, 1, 8).setFontWeight('bold');
   txSheet.setFrozenRows(1);
 
-  // Create sheet_users
   var userSheet = ss.getSheetByName(SHEET_USERS);
   if (!userSheet) {
     userSheet = ss.insertSheet(SHEET_USERS);
@@ -501,7 +644,6 @@ function setupSheets() {
   userSheet.getRange(1, 1, 1, 5).setFontWeight('bold');
   userSheet.setFrozenRows(1);
 
-  // Add default users (only if sheet is empty beyond header)
   var existingData = userSheet.getDataRange().getValues();
   if (existingData.length <= 1) {
     var now = new Date().toISOString();
@@ -513,56 +655,35 @@ function setupSheets() {
   Logger.log('✅ All sheets created successfully!');
 }
 
-/**
- * ============================================
- * TEST HELPER — Run to test API manually
- * ============================================
- */
+// ======= TEST & ADMIN HELPERS =======
+
 function testAddMenu() {
   var result = addMenu({
-    id: 'MNU-TEST',
-    kategori: 'Kopi',
-    nama: 'Test Espresso',
-    foto: '',
-    hargaJual: 20000,
-    hpp: 5000,
-    stok: 99
+    id: 'MNU-TEST', kategori: 'Kopi', nama: 'Test Espresso',
+    foto: '', hargaJual: 20000, hpp: 5000, stok: 99
   });
   Logger.log(JSON.stringify(result));
 }
 
-/**
- * Test login function
- */
 function testLogin() {
   var result = loginUser('owner', 'nari1234');
   Logger.log(JSON.stringify(result));
 }
 
 /**
- * ============================================
  * TAMBAH USER BARU — Jalankan dari editor
- * ============================================
- * Ganti parameter di bawah, lalu klik Run.
- *
- * Contoh:
- *   addUser('kasir2', 'password123', 'karyawan', 'Kasir Dua')
- *   addUser('bos', 'rahasia456', 'owner', 'Owner Kedua')
- *
- * Role yang valid: 'owner' atau 'karyawan'
+ * Contoh: addUser('kasir2', 'password123', 'karyawan', 'Kasir Dua')
+ * Role: 'owner' atau 'karyawan'
  */
 function addUser(username, password, role, nama) {
-  // ====== GANTI DATA DI SINI ======
   username = username || 'kasir2';
   password = password || 'kasir234';
   role     = role     || 'karyawan';
   nama     = nama     || 'Kasir 2';
-  // =================================
 
   var sheet = getSheet(SHEET_USERS);
   var data = sheet.getDataRange().getValues();
 
-  // Cek duplikat username
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]).toLowerCase() === username.toLowerCase()) {
       Logger.log('❌ Username "' + username + '" sudah ada!');
@@ -570,13 +691,34 @@ function addUser(username, password, role, nama) {
     }
   }
 
-  sheet.appendRow([
-    username,
-    hashPassword(password),
-    role,
-    nama,
-    new Date().toISOString()
-  ]);
-
+  sheet.appendRow([username, hashPassword(password), role, nama, new Date().toISOString()]);
   Logger.log('✅ User berhasil ditambahkan: ' + username + ' (' + role + ')');
+}
+
+/**
+ * Bersihkan semua auth token yang expired
+ * Jalankan secara manual atau via trigger harian
+ */
+function cleanupExpiredTokens() {
+  var props = PropertiesService.getScriptProperties();
+  var all = props.getProperties();
+  var now = new Date().getTime();
+  var cleaned = 0;
+
+  for (var key in all) {
+    if (key.indexOf('token_') === 0) {
+      try {
+        var data = JSON.parse(all[key]);
+        if (now - data.createdAt > TOKEN_EXPIRY_MS) {
+          props.deleteProperty(key);
+          cleaned++;
+        }
+      } catch (e) {
+        props.deleteProperty(key);
+        cleaned++;
+      }
+    }
+  }
+
+  Logger.log('🧹 Cleaned ' + cleaned + ' expired tokens');
 }

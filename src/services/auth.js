@@ -1,6 +1,6 @@
 /**
  * Nari Kopi — Authentication Service
- * Manages login, logout, and session state.
+ * Manages login, logout, session, and auth token.
  */
 import { CONFIG } from '../config.js';
 import { eventBus } from '../utils/helpers.js';
@@ -11,11 +11,12 @@ const SESSION_KEY = 'nariKopiSession';
  * Login user via API
  * @param {string} username
  * @param {string} password
- * @returns {Promise<{username: string, role: string, nama: string}>}
+ * @returns {Promise<{username: string, role: string, nama: string, authToken: string}>}
  */
 export async function login(username, password) {
   const url = new URL(CONFIG.API_URL);
   url.searchParams.set('action', 'login');
+  url.searchParams.set('secret', CONFIG.API_SECRET);
   url.searchParams.set('payload', JSON.stringify({ username, password }));
 
   const response = await fetch(url.toString(), {
@@ -33,11 +34,12 @@ export async function login(username, password) {
     throw new Error(result.message || 'Login gagal');
   }
 
-  // Save session to localStorage
+  // Save session to localStorage (including auth token from server)
   const session = {
     username: result.data.username,
     role: result.data.role,
     nama: result.data.nama,
+    authToken: result.data.authToken, // Server-generated auth token
     loginAt: new Date().toISOString(),
   };
 
@@ -48,16 +50,31 @@ export async function login(username, password) {
 }
 
 /**
- * Logout — clear session and emit event
+ * Logout — revoke token on server, clear local session
  */
 export function logout() {
+  const session = getSession();
+
+  // Revoke token on server (best-effort, don't block on failure)
+  if (session && session.authToken) {
+    try {
+      const url = new URL(CONFIG.API_URL);
+      url.searchParams.set('action', 'logout');
+      url.searchParams.set('secret', CONFIG.API_SECRET);
+      url.searchParams.set('payload', JSON.stringify({ authToken: session.authToken }));
+      fetch(url.toString(), { method: 'GET', redirect: 'follow' }).catch(() => {});
+    } catch (e) {
+      // Silent fail — token will expire naturally
+    }
+  }
+
   localStorage.removeItem(SESSION_KEY);
   eventBus.emit('auth-change', null);
 }
 
 /**
  * Get current session from localStorage
- * @returns {{ username: string, role: string, nama: string, loginAt: string } | null}
+ * @returns {{ username: string, role: string, nama: string, authToken: string, loginAt: string } | null}
  */
 export function getSession() {
   try {

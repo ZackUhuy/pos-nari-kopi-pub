@@ -2,16 +2,16 @@
  * Nari Kopi — API Service
  * Fetch wrapper for Google Apps Script Web App endpoints.
  *
- * PENTING: Semua request menggunakan GET karena Google Apps Script
- * melakukan 302 redirect yang menyebabkan POST body hilang.
- * Data dikirim melalui query parameter `payload` (JSON encoded).
+ * KEAMANAN:
+ * - Semua request menyertakan API_SECRET (shared key)
+ * - Write operations menyertakan authToken dari session
  */
 import { CONFIG } from '../config.js';
+import { getSession, logout } from './auth.js';
 
 /**
  * Make a request to the GAS API
- * All operations use GET to avoid the GAS 302 redirect issue
- * that strips POST body.
+ * Automatically includes API secret and auth token.
  *
  * @param {string} action - Action parameter
  * @param {Object} data - Payload data (will be JSON encoded in URL)
@@ -20,6 +20,15 @@ import { CONFIG } from '../config.js';
 async function apiRequest(action, data = {}) {
   const url = new URL(CONFIG.API_URL);
   url.searchParams.set('action', action);
+
+  // Always include API secret
+  url.searchParams.set('secret', CONFIG.API_SECRET);
+
+  // Include auth token from session
+  const session = getSession();
+  if (session && session.authToken) {
+    data.authToken = session.authToken;
+  }
 
   // Encode payload data as URL parameter
   if (Object.keys(data).length > 0) {
@@ -40,6 +49,10 @@ async function apiRequest(action, data = {}) {
 
     // Check for GAS-level errors
     if (result && result.status === 'error') {
+      // If auth expired, trigger re-login
+      if (result.code === 'AUTH_EXPIRED') {
+        logout();
+      }
       throw new Error(result.message || 'Unknown API error');
     }
 
