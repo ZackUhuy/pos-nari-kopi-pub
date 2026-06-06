@@ -7,7 +7,7 @@ export const CONFIG = {
   API_URL: 'https://script.google.com/macros/s/AKfycby_JfyXahCNq34YYW2wA_nB0FWzJ2aRwl2C3SwwClBKeCbpze7zKCay-MU7EIPCXzbMmw/exec',
 
   // API Secret — HARUS SAMA dengan API_SECRET di Code.gs
-  API_SECRET: 'NARI-2025-s3cR3tK3y-CHANGE-THIS',
+  API_SECRET: 'NARI-9Rsvmi0kka7kZ3QtCMma7qf4RsQazlPsLQe5OK8TpE',
 
   // Nama toko (digunakan di struk & header)
   STORE_NAME: 'Nari Kopi',

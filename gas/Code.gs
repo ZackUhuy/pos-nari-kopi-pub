@@ -32,7 +32,7 @@ const SHEET_TRANSAKSI = 'sheet_transaksi';
 const SHEET_USERS = 'sheet_users';
 
 // Shared secret antara frontend & backend — GANTI DENGAN STRING RANDOM ANDA
-const API_SECRET = 'NARI-2025-s3cR3tK3y-CHANGE-THIS';
+const API_SECRET = 'NARI-9Rsvmi0kka7kZ3QtCMma7qf4RsQazlPsLQe5OK8TpE';
 
 // Rate limit: max requests per menit per action
 const RATE_LIMIT = 10;
