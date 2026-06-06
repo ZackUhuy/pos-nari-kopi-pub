@@ -52,6 +52,40 @@ export function renderHeader(activePage = 'pos') {
         </a>
       </li>
       ` : ''}
+      
+      <!-- Mobile-only menu items -->
+      <li class="mobile-only-action border-top-divider"></li>
+      
+      <li class="mobile-only-action">
+        <div id="mobile-status-indicator" class="mobile-nav-item">
+          <span class="status-dot ${navigator.onLine ? 'online' : 'offline'}"></span>
+          <span class="status-text">${navigator.onLine ? 'Online' : 'Offline'}</span>
+        </div>
+      </li>
+      
+      ${isBluetoothSupported() ? `
+      <li class="mobile-only-action">
+        <button class="mobile-nav-btn ${isPrinterConnected() ? 'connected' : ''}" id="mobile-btn-printer">
+          <span>🖨️</span> ${isPrinterConnected() ? 'Printer Terhubung' : 'Hubungkan Printer'}
+        </button>
+      </li>
+      ` : ''}
+      
+      <li class="mobile-only-action">
+        <div class="mobile-user-info">
+          <span class="user-avatar">${displayName.charAt(0).toUpperCase()}</span>
+          <div class="mobile-user-details">
+            <span class="mobile-user-name">${displayName}</span>
+            <span class="user-role-badge ${roleClass}">${roleBadge}</span>
+          </div>
+        </div>
+      </li>
+      
+      <li class="mobile-only-action">
+        <button class="mobile-nav-btn btn-logout-mobile" id="mobile-btn-logout">
+          <span>🚪</span> Keluar Akun
+        </button>
+      </li>
     </ul>
 
     <div class="navbar-actions">
@@ -113,25 +147,27 @@ export function initHeaderEvents() {
     });
   }
 
-  // Printer button
-  const printerBtn = document.getElementById('btn-printer');
-  if (printerBtn) {
-    printerBtn.addEventListener('click', async () => {
-      try {
-        if (isPrinterConnected()) {
-          disconnectPrinter();
-          eventBus.emit('toast', { type: 'info', message: 'Printer diputuskan' });
-        } else {
-          await connectPrinter();
-          eventBus.emit('toast', { type: 'success', message: 'Printer terhubung!' });
-        }
-      } catch (err) {
-        if (err.name !== 'NotFoundError') { // User cancelled picker
-          eventBus.emit('toast', { type: 'error', message: 'Gagal menghubungkan printer' });
-        }
+  // Printer button handler
+  const handlePrinterConnect = async () => {
+    try {
+      if (isPrinterConnected()) {
+        disconnectPrinter();
+        eventBus.emit('toast', { type: 'info', message: 'Printer diputuskan' });
+      } else {
+        await connectPrinter();
+        eventBus.emit('toast', { type: 'success', message: 'Printer terhubung!' });
       }
-    });
-  }
+    } catch (err) {
+      if (err.name !== 'NotFoundError') { // User cancelled picker
+        eventBus.emit('toast', { type: 'error', message: 'Gagal menghubungkan printer' });
+      }
+    }
+  };
+
+  const printerBtn = document.getElementById('btn-printer');
+  const mobilePrinterBtn = document.getElementById('mobile-btn-printer');
+  if (printerBtn) printerBtn.addEventListener('click', handlePrinterConnect);
+  if (mobilePrinterBtn) mobilePrinterBtn.addEventListener('click', handlePrinterConnect);
 
   // Sync button (force manual sync)
   const syncBtn = document.getElementById('btn-sync');
@@ -143,8 +179,14 @@ export function initHeaderEvents() {
 
   // Logout button
   const logoutBtn = document.getElementById('btn-logout');
+  const mobileLogoutBtn = document.getElementById('mobile-btn-logout');
   if (logoutBtn) {
     logoutBtn.addEventListener('click', () => {
+      logout();
+    });
+  }
+  if (mobileLogoutBtn) {
+    mobileLogoutBtn.addEventListener('click', () => {
       logout();
     });
   }
