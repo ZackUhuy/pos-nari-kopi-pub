@@ -1,7 +1,7 @@
 /**
  * Nari Kopi — Admin Page (CRUD Menu)
+ * Access restricted to Owner role via login system.
  */
-import { CONFIG } from '../config.js';
 import { fetchMenu, addMenuItem, updateMenuItem, deleteMenuItem } from '../services/api.js';
 import { formatCurrency } from '../utils/formatter.js';
 import { generateMenuId, eventBus } from '../utils/helpers.js';
@@ -10,17 +10,12 @@ import { getCachedMenu, setCachedMenu } from '../services/db.js';
 import { queueMenuAction, getOnlineStatus } from '../services/sync.js';
 
 let menuData = [];
-let isAuthenticated = false;
 
 /**
  * Render the Admin page
+ * No PIN gate needed — access is controlled by login role guard in main.js
  */
 export async function renderAdmin(container) {
-  if (!isAuthenticated) {
-    renderPinGate(container);
-    return;
-  }
-
   container.innerHTML = `
     <div class="admin-page">
       <div class="admin-header">
@@ -77,46 +72,8 @@ export async function renderAdmin(container) {
   await loadAdminMenu();
 }
 
-/**
- * Render PIN gate
- */
-function renderPinGate(container) {
-  container.innerHTML = `
-    <div class="pin-gate">
-      <div class="pin-card">
-        <div class="pin-icon">🔐</div>
-        <h3>Area Admin</h3>
-        <p>Masukkan PIN untuk mengakses<br>manajemen menu.</p>
-        <input type="password" id="pin-input" maxlength="6" placeholder="••••" autocomplete="off">
-        <button class="btn btn-primary btn-block" id="pin-submit">Masuk</button>
-        <div class="pin-error" id="pin-error">PIN salah! Coba lagi.</div>
-      </div>
-    </div>
-  `;
 
-  const pinInput = document.getElementById('pin-input');
-  const pinSubmit = document.getElementById('pin-submit');
-  const pinError = document.getElementById('pin-error');
 
-  const verifyPin = () => {
-    if (pinInput.value === CONFIG.ADMIN_PIN) {
-      isAuthenticated = true;
-      renderAdmin(container);
-    } else {
-      pinError.classList.add('show');
-      pinInput.value = '';
-      pinInput.focus();
-      setTimeout(() => pinError.classList.remove('show'), 2000);
-    }
-  };
-
-  pinSubmit.addEventListener('click', verifyPin);
-  pinInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') verifyPin();
-  });
-
-  setTimeout(() => pinInput.focus(), 100);
-}
 
 /**
  * Load menu data (API with fallback to cache)

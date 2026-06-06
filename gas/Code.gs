@@ -5,9 +5,10 @@
  * 
  * INSTRUKSI SETUP:
  * 1. Buat Google Spreadsheet baru
- * 2. Buat 2 tab/sheet:
+ * 2. Buat 3 tab/sheet:
  *    - "sheet_menu" dengan header: ID | Kategori | Nama | Foto | HargaJual | HPP | Stok
  *    - "sheet_transaksi" dengan header: IDTransaksi | Waktu | ItemTerjual | TotalHarga | TotalHPP | ProfitBersih | PajakPB1 | MetodePembayaran
+ *    - "sheet_users" dengan header: Username | Password | Role | Nama | CreatedAt
  * 3. Buka Extensions > Apps Script
  * 4. Paste semua kode ini ke Code.gs
  * 5. Ganti SPREADSHEET_ID di bawah dengan ID spreadsheet Anda
@@ -15,6 +16,7 @@
  *    - Execute as: Me
  *    - Who has access: Anyone
  * 7. Copy URL Web App dan paste ke config.js di proyek web
+ * 8. Jalankan setupSheets() sekali untuk membuat sheet + akun default
  *
  * CATATAN: Semua operasi (termasuk write) dilakukan melalui doGet
  * karena fetch() browser melakukan 302 redirect yang menghilangkan
@@ -25,6 +27,7 @@
 const SPREADSHEET_ID = 'GANTI_DENGAN_ID_SPREADSHEET_ANDA'; // <-- GANTI INI
 const SHEET_MENU = 'sheet_menu';
 const SHEET_TRANSAKSI = 'sheet_transaksi';
+const SHEET_USERS = 'sheet_users';
 
 // ======= MAIN HANDLER =======
 
@@ -47,6 +50,10 @@ function doGet(e) {
     }
 
     switch (action) {
+      // ---- AUTH Operations ----
+      case 'login':
+        return jsonResponse(loginUser(payload.username, payload.password));
+
       // ---- READ Operations ----
       case 'getMenu':
         return jsonResponse(getMenu());
@@ -90,6 +97,8 @@ function doPost(e) {
     var action = body.action;
 
     switch (action) {
+      case 'login':
+        return jsonResponse(loginUser(body.username, body.password));
       case 'addMenu':
         return jsonResponse(addMenu(body.item));
       case 'updateMenu':
@@ -106,6 +115,54 @@ function doPost(e) {
   } catch (error) {
     return jsonResponse({ status: 'error', message: 'POST error: ' + error.toString() });
   }
+}
+
+// ======= AUTHENTICATION =======
+
+/**
+ * Hash password using SHA-256
+ */
+function hashPassword(password) {
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, password, Utilities.Charset.UTF_8);
+  return digest.map(function(byte) {
+    return ('0' + (byte & 0xFF).toString(16)).slice(-2);
+  }).join('');
+}
+
+/**
+ * Login user — verify username + password
+ */
+function loginUser(username, password) {
+  if (!username || !password) {
+    return { status: 'error', message: 'Username dan password wajib diisi' };
+  }
+
+  var sheet = getSheet(SHEET_USERS);
+  var data = sheet.getDataRange().getValues();
+  var hashedInput = hashPassword(password);
+
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    if (!row[0]) continue;
+
+    if (String(row[0]).toLowerCase() === String(username).toLowerCase()) {
+      // Check password
+      if (String(row[1]) === hashedInput) {
+        return {
+          status: 'success',
+          data: {
+            username: String(row[0]),
+            role: String(row[2]),
+            nama: String(row[3] || row[0]),
+          },
+        };
+      } else {
+        return { status: 'error', message: 'Password salah' };
+      }
+    }
+  }
+
+  return { status: 'error', message: 'Username tidak ditemukan' };
 }
 
 // ======= MENU CRUD =======
@@ -405,7 +462,8 @@ function generateId(prefix) {
  * SETUP HELPER — Run once to create sheets
  * ============================================
  * Run this function manually from Apps Script editor
- * to auto-create the required sheets with headers.
+ * to auto-create the required sheets with headers
+ * and default user accounts.
  */
 function setupSheets() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
@@ -432,7 +490,27 @@ function setupSheets() {
   txSheet.getRange(1, 1, 1, 8).setFontWeight('bold');
   txSheet.setFrozenRows(1);
 
-  Logger.log('✅ Sheets created successfully!');
+  // Create sheet_users
+  var userSheet = ss.getSheetByName(SHEET_USERS);
+  if (!userSheet) {
+    userSheet = ss.insertSheet(SHEET_USERS);
+  }
+  userSheet.getRange(1, 1, 1, 5).setValues([
+    ['Username', 'Password', 'Role', 'Nama', 'CreatedAt']
+  ]);
+  userSheet.getRange(1, 1, 1, 5).setFontWeight('bold');
+  userSheet.setFrozenRows(1);
+
+  // Add default users (only if sheet is empty beyond header)
+  var existingData = userSheet.getDataRange().getValues();
+  if (existingData.length <= 1) {
+    var now = new Date().toISOString();
+    userSheet.appendRow(['owner', hashPassword('nari1234'), 'owner', 'Owner Nari Kopi', now]);
+    userSheet.appendRow(['kasir', hashPassword('kasir123'), 'karyawan', 'Kasir 1', now]);
+    Logger.log('✅ Default users created: owner/nari1234, kasir/kasir123');
+  }
+
+  Logger.log('✅ All sheets created successfully!');
 }
 
 /**
@@ -450,5 +528,13 @@ function testAddMenu() {
     hpp: 5000,
     stok: 99
   });
+  Logger.log(JSON.stringify(result));
+}
+
+/**
+ * Test login function
+ */
+function testLogin() {
+  var result = loginUser('owner', 'nari1234');
   Logger.log(JSON.stringify(result));
 }

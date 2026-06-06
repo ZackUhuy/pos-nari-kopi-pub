@@ -5,6 +5,7 @@ import { CONFIG } from '../config.js';
 import { isBluetoothSupported, connectPrinter, isPrinterConnected, disconnectPrinter } from '../services/printer.js';
 import { eventBus } from '../utils/helpers.js';
 import { updateQueueBadge } from '../services/sync.js';
+import { getSession, isOwner, logout, getUserName } from '../services/auth.js';
 
 /**
  * Render the navbar into #app
@@ -14,6 +15,12 @@ export function renderHeader(activePage = 'pos') {
   const header = document.createElement('nav');
   header.className = 'navbar';
   header.id = 'main-navbar';
+
+  const session = getSession();
+  const userIsOwner = isOwner();
+  const displayName = getUserName() || (session ? session.username : '');
+  const roleBadge = userIsOwner ? 'Owner' : 'Karyawan';
+  const roleClass = userIsOwner ? 'role-owner' : 'role-karyawan';
 
   header.innerHTML = `
     <div class="navbar-brand">
@@ -33,6 +40,7 @@ export function renderHeader(activePage = 'pos') {
           <span>🛒</span> Kasir
         </a>
       </li>
+      ${userIsOwner ? `
       <li>
         <a href="#/admin" class="nav-link ${activePage === 'admin' ? 'active' : ''}" data-page="admin">
           <span>📋</span> Admin
@@ -43,6 +51,7 @@ export function renderHeader(activePage = 'pos') {
           <span>📊</span> Dashboard
         </a>
       </li>
+      ` : ''}
     </ul>
 
     <div class="navbar-actions">
@@ -62,6 +71,19 @@ export function renderHeader(activePage = 'pos') {
           <span class="printer-label">Printer</span>
         </button>
       ` : ''}
+
+      <div class="user-info" id="user-info">
+        <span class="user-avatar">${displayName.charAt(0).toUpperCase()}</span>
+        <div class="user-details">
+          <span class="user-name">${displayName}</span>
+          <span class="user-role-badge ${roleClass}">${roleBadge}</span>
+        </div>
+      </div>
+
+      <button class="btn-logout" id="btn-logout" title="Keluar">
+        <span>🚪</span>
+        <span class="logout-label">Keluar</span>
+      </button>
     </div>
   `;
 
@@ -119,6 +141,14 @@ export function initHeaderEvents() {
     });
   }
 
+  // Logout button
+  const logoutBtn = document.getElementById('btn-logout');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', () => {
+      logout();
+    });
+  }
+
   // Listen to sync active state to trigger spinning animation
   eventBus.on('sync-active', (active) => {
     const icon = syncBtn?.querySelector('.sync-icon');
@@ -134,3 +164,4 @@ export function initHeaderEvents() {
   // Update badge immediately upon rendering/routing
   updateQueueBadge();
 }
+

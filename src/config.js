@@ -4,10 +4,7 @@
  */
 export const CONFIG = {
   // Google Apps Script Web App URL
-  API_URL: 'https://script.google.com/macros/s/AKfycbxJkrNsWdo_gHjXha4eM8JEzOKSXWZZt8VOK68ZsIfGrKv1-igWDWJj781qZRFzBy3Ncg/exec',
-
-  // PIN untuk akses halaman Admin
-  ADMIN_PIN: '1234',
+  API_URL: 'https://script.google.com/macros/s/AKfycby_JfyXahCNq34YYW2wA_nB0FWzJ2aRwl2C3SwwClBKeCbpze7zKCay-MU7EIPCXzbMmw/exec',
 
   // Nama toko (digunakan di struk & header)
   STORE_NAME: 'Nari Kopi',
