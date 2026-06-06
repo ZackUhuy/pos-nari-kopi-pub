@@ -769,7 +769,7 @@ input::placeholder {
 }
 
 /* ---- Responsive ---- */
-@media (max-width: 768px) {
+@media (max-width: 992px) {
   .navbar {
     padding: 0 var(--space-md);
   }
@@ -961,6 +961,26 @@ input::placeholder {
 }
 
 @media (max-width: 768px) {
+  .navbar-actions {
+    gap: var(--space-xs);
+  }
+
+  #status-indicator .status-text {
+    display: none;
+  }
+
+  #status-indicator {
+    padding: 0.35rem 0.55rem;
+  }
+
+  .btn-printer .printer-label {
+    display: none;
+  }
+
+  .btn-printer {
+    padding: 0.4rem 0.6rem;
+  }
+
   .user-details {
     display: none;
   }
