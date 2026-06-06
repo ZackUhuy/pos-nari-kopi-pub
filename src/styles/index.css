@@ -99,6 +99,7 @@ body {
   background-color: var(--color-cream);
   line-height: 1.6;
   min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -161,6 +162,7 @@ input::placeholder {
 /* ---- Layout ---- */
 #app {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -563,6 +565,7 @@ input::placeholder {
   max-width: 520px;
   width: calc(100% - 2rem);
   max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
   overflow-y: auto;
   opacity: 0;
   visibility: hidden;
