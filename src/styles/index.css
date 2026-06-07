@@ -213,7 +213,12 @@ input::placeholder {
 }
 
 .navbar-brand .logo-icon {
-  font-size: 1.6rem;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: var(--shadow-sm);
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
 }
 
 .navbar-brand .brand-text {
