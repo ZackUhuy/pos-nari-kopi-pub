@@ -219,6 +219,8 @@ input::placeholder {
   object-fit: cover;
   box-shadow: var(--shadow-sm);
   border: 1.5px solid rgba(255, 255, 255, 0.2);
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
 }
 
 .navbar-brand .brand-text {
