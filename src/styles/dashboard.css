@@ -220,7 +220,7 @@
 }
 
 /* ---- Responsive ---- */
-@media (max-width: 768px) {
+@media (max-width: 992px) {
   .dashboard-page {
     padding: var(--space-md);
   }
@@ -485,7 +485,7 @@
 }
 
 /* Responsive Charts Override */
-@media (max-width: 768px) {
+@media (max-width: 992px) {
   .dashboard-charts {
     grid-template-columns: 1fr;
     gap: var(--space-md);

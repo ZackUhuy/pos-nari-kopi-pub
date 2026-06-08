@@ -233,7 +233,7 @@
 }
 
 /* ---- Mobile Cards View ---- */
-@media (max-width: 768px) {
+@media (max-width: 992px) {
   .admin-page {
     padding: var(--space-md);
   }
@@ -307,7 +307,7 @@
   }
 }
 
-@media (min-width: 769px) {
+@media (min-width: 993px) {
   .admin-cards-view {
     display: none;
   }

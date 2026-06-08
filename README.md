@@ -16,17 +16,29 @@ Aplikasi kasir (POS) modern berbasis web untuk coffee shop. Dibangun dengan **Vi
 
 ## 🏗️ Arsitektur
 
+### Alur Kerja (Development)
 ```
-┌─────────────────┐     HTTPS/GET      ┌───────────────────┐
-│   Frontend       │ ──────────────────▶│  Google Apps Script │
-│   (Vite + JS)    │                    │    (Code.gs)        │
-│                  │◀──────────────────│                     │
-│   Netlify        │     JSON Response  │   Google Sheets     │
-└─────────────────┘                    └───────────────────┘
+┌─────────────────┐   HTTPS GET (Langsung)   ┌───────────────────┐
+│    Frontend     │ ───────────────────────▶ │ Google Apps Script│
+│   (Vite + JS)    │ ◀─────────────────────── │     (Code.gs)     │
+└─────────────────┘       JSON Response      └───────────────────┘
         │
         ▼
   ┌──────────────┐
-  │  IndexedDB    │  ← Offline cache & sync queue
+  │  IndexedDB    │  ← Cache offline & antrian sinkronisasi
+  └──────────────┘
+```
+
+### Alur Kerja (Production - Vercel)
+```
+┌───────────────┐     HTTPS GET      ┌───────────────────┐   HTTPS GET (Proxy)   ┌───────────────────┐
+│   Frontend    │ ─────────────────▶ │ Vercel Serverless │ ────────────────────▶ │ Google Apps Script│
+│  (Vite + JS)  │ ◀───────────────── │  (Proxy Function) │ ◀──────────────────── │     (Code.gs)     │
+└───────────────┘   JSON Response    └───────────────────┘     (Inject Secret)   └───────────────────┘
+        │
+        ▼
+  ┌──────────────┐
+  │  IndexedDB    │  ← Cache offline & antrian sinkronisasi
   └──────────────┘
 ```
 
@@ -319,8 +331,8 @@ GET ?action=getDashboard&secret={API_SECRET}&payload={"authToken":"...","date":"
 
 ### Prerequisites
 - Node.js 18+
-- Google Account
-- Netlify Account (opsional)
+- Akun Google (untuk Google Sheets & Apps Script)
+- Akun Vercel (untuk Hosting)
 
 ### 1. Clone & Install
 ```bash
@@ -330,34 +342,42 @@ npm install
 ```
 
 ### 2. Setup Backend (Google Apps Script)
-1. Buat Google Spreadsheet baru
-2. Buka **Extensions > Apps Script**
-3. Copy-paste isi `gas/Code.gs` ke editor
-4. Ganti `SPREADSHEET_ID` dengan ID spreadsheet Anda
-5. Ganti `API_SECRET` dengan string random unik
-6. Jalankan **`setupSheets()`** sekali (membuat sheets + akun default)
-7. **Deploy > New Deployment > Web App**
+1. Buat Google Spreadsheet baru.
+2. Buka **Extensions > Apps Script** di spreadsheet baru Anda.
+3. Copy-paste isi file [gas/Code.gs](file:///d:/Asiaap/nari%20kopi/gas/Code.gs) ke dalam editor Apps Script.
+4. Ganti `SPREADSHEET_ID` dengan ID spreadsheet Anda.
+5. Ganti `API_SECRET` dengan string random unik pilihan Anda.
+6. Jalankan fungsi **`setupSheets()`** sekali di editor untuk membuat sheet otomatis & akun default.
+7. Lakukan **Deploy > New Deployment > Web App**:
    - Execute as: **Me**
    - Who has access: **Anyone**
-8. Copy URL Web App
+8. Salin URL Web App yang dihasilkan.
 
-### 3. Konfigurasi Frontend
-Edit `src/config.js`:
-```javascript
-API_URL: 'https://script.google.com/.../exec',  // URL dari step 8
-API_SECRET: '...',  // HARUS SAMA dengan Code.gs
+### 3. Konfigurasi Frontend (Lokal)
+Buat file bernama `.env` di root folder proyek Anda:
+```env
+VITE_API_URL=https://script.google.com/macros/s/xxxx/exec
+VITE_API_SECRET=nilai_api_secret_yang_sama_dengan_di_apps_script
 ```
+*Catatan: File `.env` sudah terdaftar di `.gitignore` sehingga tidak akan terunggah ke GitHub.*
 
-### 4. Jalankan Lokal
+### 4. Jalankan Lokal (Development)
 ```bash
 npm run dev
 ```
+Aplikasi akan mendeteksi mode development dan langsung menghubungkan frontend Anda ke Google Apps Script secara langsung.
 
-### 5. Deploy ke Netlify
-Push ke GitHub — Netlify otomatis build & deploy.
+### 5. Deploy ke Vercel (Production)
+1. Push proyek Anda ke repositori GitHub.
+2. Hubungkan repositori tersebut ke **Vercel**.
+3. Sebelum men-deploy di Vercel, masuk ke bagian **Environment Variables** dan tambahkan:
+   *   `VITE_API_URL` = *URL Web App dari Apps Script*
+   *   `VITE_API_SECRET` = *Kunci API Secret Anda*
+4. Klik **Deploy**.
+5. *Keamanan*: Pada lingkungan Production (Vercel), semua request dari frontend akan dilewatkan secara aman melalui serverless proxy (`/api/proxy`) untuk menyembunyikan API URL & Secret dari browser inspector.
 
 ### Tambah User Baru
-Di Apps Script editor, jalankan:
+Di editor Apps Script Google Sheets, jalankan fungsi berikut secara manual:
 ```javascript
 addUser('username', 'password', 'karyawan', 'Nama Tampilan')
 // Role: 'owner' atau 'karyawan'
