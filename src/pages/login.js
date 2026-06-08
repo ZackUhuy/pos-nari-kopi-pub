@@ -18,7 +18,7 @@ export function renderLogin(container, onLoginSuccess) {
       <div class="login-card" id="login-card">
         <div class="login-brand">
           <div class="login-logo-circle">
-            <span class="login-logo">☕</span>
+            <img src="/logo-narikopi.jpg" alt="Nari Kopi Logo" class="login-logo-img">
           </div>
           <h1 class="login-title">${CONFIG.STORE_NAME}</h1>
           <p class="login-tagline">${CONFIG.STORE_TAGLINE}</p>
