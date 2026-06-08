@@ -24,7 +24,7 @@ export function renderHeader(activePage = 'pos') {
 
   header.innerHTML = `
     <div class="navbar-brand">
-      <img class="logo-icon" src="/Logo.jpeg" alt="${CONFIG.STORE_NAME}">
+      <img class="logo-icon" src="/logo-narikopi.jpg" alt="${CONFIG.STORE_NAME}">
       <span class="brand-text">${CONFIG.STORE_NAME}</span>
     </div>
 
