@@ -2,13 +2,14 @@
  * Nari Kopi — Dashboard Page
  */
 import { fetchDashboardData, fetchTransactions } from '../services/api.js';
-import { getTransactions } from '../services/db.js';
+import { getTransactions, getCachedMenu } from '../services/db.js';
 import { formatCurrency, formatTime } from '../utils/formatter.js';
 import { getTodayString, eventBus } from '../utils/helpers.js';
 import { exportTransactionsCSV } from '../services/csv-export.js';
 
 let dashboardData = null;
 let transactionsList = [];
+let menuList = [];
 
 /**
  * Render Dashboard page
@@ -77,6 +78,27 @@ export async function renderDashboard(container) {
           </div>
           <div class="chart-wrapper" id="donut-chart-wrapper">
             <div class="dashboard-loading"><div class="spinner"></div><p>Memuat grafik...</p></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Performers Section -->
+      <div class="dashboard-charts top-performers" style="margin-bottom:var(--space-xl);">
+        <div class="chart-card leaderboard-card">
+          <div class="chart-card-header">
+            <h3>🏆 Menu Terlaris</h3>
+          </div>
+          <div class="leaderboard-wrapper" id="top-menus-wrapper">
+            <div class="dashboard-loading"><div class="spinner"></div><p>Memuat data...</p></div>
+          </div>
+        </div>
+
+        <div class="chart-card leaderboard-card">
+          <div class="chart-card-header">
+            <h3>💰 Kategori Paling Profit</h3>
+          </div>
+          <div class="leaderboard-wrapper" id="top-categories-wrapper">
+            <div class="dashboard-loading"><div class="spinner"></div><p>Memuat data...</p></div>
           </div>
         </div>
       </div>
@@ -215,6 +237,9 @@ async function loadDashboard(dateFilter) {
       apiDate = ''; // Get all from API to filter locally
     }
 
+    // Load menus for aggregation
+    menuList = await getCachedMenu();
+
     const txResult = await fetchTransactions(apiDate);
 
     if (txResult && txResult.data) {
@@ -234,7 +259,130 @@ async function loadDashboard(dateFilter) {
 
   renderMetrics();
   renderCharts();
+  renderLeaderboards();
   renderTransactionsTable();
+}
+
+/**
+ * Render Leaderboards (Top Menus & Categories)
+ */
+function renderLeaderboards() {
+  const menusWrapper = document.getElementById('top-menus-wrapper');
+  const catWrapper = document.getElementById('top-categories-wrapper');
+
+  if (!menusWrapper || !catWrapper) return;
+
+  if (transactionsList.length === 0) {
+    const emptyState = `<div class="empty-chart-state"><p>Belum ada transaksi.</p></div>`;
+    menusWrapper.innerHTML = emptyState;
+    catWrapper.innerHTML = emptyState;
+    return;
+  }
+
+  const stats = aggregateMenuStats(transactionsList, menuList);
+  
+  // Top Menus (limit 5)
+  const topMenus = stats.topMenus.slice(0, 5);
+  if (topMenus.length === 0) {
+    menusWrapper.innerHTML = `<div class="empty-chart-state"><p>Tidak ada data detail menu.</p></div>`;
+  } else {
+    const maxQty = topMenus[0].qty;
+    menusWrapper.innerHTML = `<div class="leaderboard-list">` + topMenus.map((m, i) => `
+      <div class="leaderboard-item">
+        <div class="lb-rank">#${i+1}</div>
+        <div class="lb-info">
+          <div class="lb-name">${m.nama}</div>
+          <div class="lb-bar-container">
+            <div class="lb-bar" style="width:${(m.qty / maxQty) * 100}%; background:var(--color-mocha);"></div>
+          </div>
+        </div>
+        <div class="lb-value">${m.qty} <span style="font-size:10px;color:var(--color-stone);">terjual</span></div>
+      </div>
+    `).join('') + `</div>`;
+  }
+
+  // Top Categories (limit 5)
+  const topCat = stats.topCategories.slice(0, 5);
+  if (topCat.length === 0) {
+    catWrapper.innerHTML = `<div class="empty-chart-state"><p>Tidak ada data kategori.</p></div>`;
+  } else {
+    const maxProfit = topCat[0].profit;
+    catWrapper.innerHTML = `<div class="leaderboard-list">` + topCat.map((c, i) => `
+      <div class="leaderboard-item">
+        <div class="lb-rank">#${i+1}</div>
+        <div class="lb-info">
+          <div class="lb-name">${c.nama}</div>
+          <div class="lb-bar-container">
+            <div class="lb-bar" style="width:${(c.profit / maxProfit) * 100}%; background:var(--color-sage);"></div>
+          </div>
+        </div>
+        <div class="lb-value" style="font-weight:600; color:var(--color-sage);">${formatCurrency(c.profit)}</div>
+      </div>
+    `).join('') + `</div>`;
+  }
+}
+
+/**
+ * Aggregate menu sales & profit from transactions
+ */
+function aggregateMenuStats(transactions, menus) {
+  const menuStats = {};
+  const categoryStats = {};
+  
+  const menuLookup = {};
+  menus.forEach(m => {
+    menuLookup[m.nama.toLowerCase().trim()] = m;
+  });
+
+  transactions.forEach(tx => {
+    if (tx.items && Array.isArray(tx.items)) {
+      // Use exact structured data from IndexedDB
+      tx.items.forEach(item => {
+        const nameKey = item.nama.toLowerCase().trim();
+        const mInfo = menuLookup[nameKey] || { kategori: item.kategori || 'Lainnya' };
+        
+        if (!menuStats[nameKey]) {
+          menuStats[nameKey] = { nama: item.nama, kategori: mInfo.kategori, qty: 0, profit: 0 };
+        }
+        menuStats[nameKey].qty += item.qty;
+        menuStats[nameKey].profit += (item.hargaJual - item.hpp) * item.qty;
+        
+        const cat = mInfo.kategori;
+        if (!categoryStats[cat]) categoryStats[cat] = { nama: cat, profit: 0 };
+        categoryStats[cat].profit += (item.hargaJual - item.hpp) * item.qty;
+      });
+    } else if (tx.itemTerjual) {
+      // Fallback: Parse string "Kopi Susu x2, Teh x1" from API
+      const itemsStr = tx.itemTerjual.split(',');
+      itemsStr.forEach(str => {
+        const match = str.match(/(.+?)\s+x(\d+)$/);
+        if (match) {
+          const name = match[1].trim();
+          const qty = parseInt(match[2], 10);
+          const nameKey = name.toLowerCase();
+          
+          const mInfo = menuLookup[nameKey] || { kategori: 'Lainnya', hargaJual: 0, hpp: 0 };
+          
+          if (!menuStats[nameKey]) {
+            menuStats[nameKey] = { nama: name, kategori: mInfo.kategori || 'Lainnya', qty: 0, profit: 0 };
+          }
+          
+          menuStats[nameKey].qty += qty;
+          const estimatedProfit = (mInfo.hargaJual - mInfo.hpp) * qty;
+          menuStats[nameKey].profit += estimatedProfit;
+          
+          const cat = mInfo.kategori || 'Lainnya';
+          if (!categoryStats[cat]) categoryStats[cat] = { nama: cat, profit: 0 };
+          categoryStats[cat].profit += estimatedProfit;
+        }
+      });
+    }
+  });
+  
+  const sortedByQty = Object.values(menuStats).sort((a, b) => b.qty - a.qty);
+  const sortedCatByProfit = Object.values(categoryStats).sort((a, b) => b.profit - a.profit);
+  
+  return { topMenus: sortedByQty, topCategories: sortedCatByProfit };
 }
 
 /**
@@ -244,6 +392,7 @@ async function loadLocalData(dateFilter) {
   try {
     const allTx = await getTransactions();
     transactionsList = filterTransactionsByDate(allTx, dateFilter);
+    menuList = await getCachedMenu();
 
     // Calculate metrics from local data
     dashboardData = {
