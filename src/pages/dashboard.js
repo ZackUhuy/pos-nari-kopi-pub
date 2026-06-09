@@ -123,7 +123,7 @@ export async function renderDashboard(container) {
   function updateActiveFilter(filterVal) {
     filterBtns.forEach(btn => btn.classList.remove('active'));
     if (['today', 'week', 'month'].includes(filterVal)) {
-      const btn = container.querySelector(\`.filter-btn[data-filter="\${filterVal}"]\`);
+      const btn = container.querySelector(`.filter-btn[data-filter="${filterVal}"]`);
       if (btn) btn.classList.add('active');
     }
   }
@@ -183,7 +183,7 @@ function filterTransactionsByDate(transactions, filter) {
   return transactions.filter(tx => {
     const txDate = new Date(tx.waktu);
     
-    if (filter === 'today' || filter.match(/^\\d{4}-\\d{2}-\\d{2}$/)) {
+    if (filter === 'today' || filter.match(/^\d{4}-\d{2}-\d{2}$/)) {
       const targetDate = filter === 'today' ? getTodayString() : filter;
       const tDateStr = new Date(txDate.getTime() - (txDate.getTimezoneOffset() * 60000)).toISOString().split('T')[0];
       return tDateStr === targetDate;
