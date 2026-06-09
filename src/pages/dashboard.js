@@ -21,12 +21,16 @@ export async function renderDashboard(container) {
       <div class="dashboard-header">
         <div>
           <h2>📊 Dashboard</h2>
-          <span class="subtitle" style="font-size:var(--text-sm); color:var(--color-stone);">Analisis performa penjualan harian</span>
+          <span class="subtitle" style="font-size:var(--text-sm); color:var(--color-stone);">Analisis performa penjualan</span>
         </div>
         <div class="dashboard-header-actions">
+          <div class="dashboard-filters">
+            <button class="filter-btn active" data-filter="today">Hari Ini</button>
+            <button class="filter-btn" data-filter="week">Minggu Ini</button>
+            <button class="filter-btn" data-filter="month">Bulan Ini</button>
+          </div>
           <div class="date-picker-wrapper">
-            <label style="font-size:var(--text-sm); color:var(--color-stone); margin-right:4px;">Tanggal:</label>
-            <input type="date" id="dashboard-date" value="${today}">
+            <input type="date" id="dashboard-date" value="${today}" title="Pilih tanggal spesifik">
           </div>
           <button class="btn btn-outline btn-sm" id="btn-refresh" title="Refresh">🔄 Refresh</button>
           <button class="btn btn-success btn-sm" id="btn-export-csv">📥 Ekspor CSV</button>
@@ -37,7 +41,7 @@ export async function renderDashboard(container) {
       <div class="metrics-grid" id="metrics-grid">
         <div class="metric-card revenue">
           <div class="metric-icon">💰</div>
-          <div class="metric-label">Pendapatan Hari Ini</div>
+          <div class="metric-label">Pendapatan</div>
           <div class="metric-value" id="metric-revenue">-</div>
         </div>
         <div class="metric-card transactions">
@@ -56,7 +60,7 @@ export async function renderDashboard(container) {
       <div class="dashboard-charts">
         <div class="chart-card line-chart-card">
           <div class="chart-card-header">
-            <h3>📈 Tren Penjualan Harian</h3>
+            <h3>📈 Tren Penjualan</h3>
             <div class="chart-legend">
               <span class="legend-item"><span class="legend-dot" style="background:var(--color-mocha);"></span> Pendapatan</span>
               <span class="legend-item"><span class="legend-dot" style="background:var(--color-sage);"></span> Profit</span>
@@ -110,14 +114,44 @@ export async function renderDashboard(container) {
     </div>
   `;
 
+  let currentFilter = 'today';
+  let currentDate = today;
+
+  const filterBtns = container.querySelectorAll('.filter-btn');
+  const datePicker = document.getElementById('dashboard-date');
+
+  function updateActiveFilter(filterVal) {
+    filterBtns.forEach(btn => btn.classList.remove('active'));
+    if (['today', 'week', 'month'].includes(filterVal)) {
+      const btn = container.querySelector(\`.filter-btn[data-filter="\${filterVal}"]\`);
+      if (btn) btn.classList.add('active');
+    }
+  }
+
   // Event listeners
-  document.getElementById('dashboard-date')?.addEventListener('change', (e) => {
-    loadDashboard(e.target.value);
+  filterBtns.forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const filter = e.target.dataset.filter;
+      currentFilter = filter;
+      currentDate = ''; // clear specific date if using preset
+      if (filter === 'today') datePicker.value = today;
+      else datePicker.value = '';
+      updateActiveFilter(filter);
+      loadDashboard(filter);
+    });
+  });
+
+  datePicker?.addEventListener('change', (e) => {
+    if (e.target.value) {
+      currentDate = e.target.value;
+      currentFilter = currentDate === today ? 'today' : currentDate;
+      updateActiveFilter(currentFilter);
+      loadDashboard(currentFilter);
+    }
   });
 
   document.getElementById('btn-refresh')?.addEventListener('click', () => {
-    const date = document.getElementById('dashboard-date')?.value || today;
-    loadDashboard(date);
+    loadDashboard(currentFilter);
   });
 
   document.getElementById('btn-export-csv')?.addEventListener('click', () => {
@@ -125,8 +159,7 @@ export async function renderDashboard(container) {
       eventBus.emit('toast', { type: 'info', message: 'Tidak ada data untuk diekspor.' });
       return;
     }
-    const date = document.getElementById('dashboard-date')?.value || today;
-    exportTransactionsCSV(transactionsList, date);
+    exportTransactionsCSV(transactionsList, currentFilter);
     eventBus.emit('toast', { type: 'success', message: 'File CSV berhasil diunduh!' });
   });
 
@@ -136,45 +169,67 @@ export async function renderDashboard(container) {
       eventBus.off('sync-data-refreshed', handleSyncRefreshed);
       return;
     }
-    const date = document.getElementById('dashboard-date')?.value || today;
-    loadDashboard(date);
+    loadDashboard(currentFilter);
   };
   eventBus.on('sync-data-refreshed', handleSyncRefreshed);
 
   // Load data
-  await loadDashboard(today);
+  await loadDashboard(currentFilter);
+}
+
+function filterTransactionsByDate(transactions, filter) {
+  const now = new Date();
+  
+  return transactions.filter(tx => {
+    const txDate = new Date(tx.waktu);
+    
+    if (filter === 'today' || filter.match(/^\\d{4}-\\d{2}-\\d{2}$/)) {
+      const targetDate = filter === 'today' ? getTodayString() : filter;
+      const tDateStr = new Date(txDate.getTime() - (txDate.getTimezoneOffset() * 60000)).toISOString().split('T')[0];
+      return tDateStr === targetDate;
+    }
+    
+    if (filter === 'week') {
+      const startOfWeek = new Date(now);
+      const day = startOfWeek.getDay() || 7; 
+      startOfWeek.setHours(0,0,0,0);
+      startOfWeek.setDate(startOfWeek.getDate() - day + 1); // Monday
+      return txDate >= startOfWeek;
+    }
+    
+    if (filter === 'month') {
+      return txDate.getMonth() === now.getMonth() && txDate.getFullYear() === now.getFullYear();
+    }
+    
+    return true; // fallback for 'all' or unknown
+  });
 }
 
 /**
  * Load dashboard data
  */
-async function loadDashboard(date) {
+async function loadDashboard(dateFilter) {
   try {
-    // Try API first
-    const [dashResult, txResult] = await Promise.allSettled([
-      fetchDashboardData(date),
-      fetchTransactions(date),
-    ]);
-
-    if (dashResult.status === 'fulfilled' && dashResult.value?.data) {
-      dashboardData = dashResult.value.data;
-    } else {
-      dashboardData = null;
+    let apiDate = dateFilter;
+    if (['week', 'month', 'all'].includes(dateFilter)) {
+      apiDate = ''; // Get all from API to filter locally
     }
 
-    if (txResult.status === 'fulfilled' && txResult.value?.data) {
-      transactionsList = txResult.value.data;
-    } else {
-      transactionsList = [];
-    }
+    const txResult = await fetchTransactions(apiDate);
 
-    // If API failed or yielded empty, try local IndexedDB data
-    if (!dashboardData || !transactionsList.length) {
-      await loadLocalData(date);
+    if (txResult && txResult.data) {
+      transactionsList = filterTransactionsByDate(txResult.data, dateFilter);
+      dashboardData = {
+        pendapatan: transactionsList.reduce((sum, tx) => sum + (tx.totalHarga || 0), 0),
+        totalTransaksi: transactionsList.length,
+        profit: transactionsList.reduce((sum, tx) => sum + (tx.profitBersih || 0), 0),
+      };
+    } else {
+      await loadLocalData(dateFilter);
     }
   } catch (err) {
     console.warn('[Dashboard] API failed, using local database data:', err);
-    await loadLocalData(date);
+    await loadLocalData(dateFilter);
   }
 
   renderMetrics();
@@ -185,23 +240,16 @@ async function loadDashboard(date) {
 /**
  * Load data from IndexedDB
  */
-async function loadLocalData(date) {
+async function loadLocalData(dateFilter) {
   try {
     const allTx = await getTransactions();
-    // Filter by date
-    transactionsList = allTx.filter(tx => {
-      const txDate = new Date(tx.waktu).toISOString().split('T')[0];
-      return txDate === date;
-    });
+    transactionsList = filterTransactionsByDate(allTx, dateFilter);
 
     // Calculate metrics from local data
-    const totalRevenue = transactionsList.reduce((sum, tx) => sum + (tx.totalHarga || 0), 0);
-    const totalProfit = transactionsList.reduce((sum, tx) => sum + (tx.profitBersih || 0), 0);
-
     dashboardData = {
-      pendapatan: totalRevenue,
+      pendapatan: transactionsList.reduce((sum, tx) => sum + (tx.totalHarga || 0), 0),
       totalTransaksi: transactionsList.length,
-      profit: totalProfit,
+      profit: transactionsList.reduce((sum, tx) => sum + (tx.profitBersih || 0), 0),
     };
   } catch (err) {
     console.error('[Dashboard] Local data failed:', err);
