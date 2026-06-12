@@ -320,10 +320,12 @@ GET ?action=getDashboard&secret={API_SECRET}&payload={"authToken":"...","date":"
 
 ## 👥 Akun Default
 
+Akun default dibuat otomatis saat menjalankan `setupSheets()`. **Ganti password di `Code.gs` sebelum menjalankan fungsi tersebut.**
+
 | Username | Password | Role | Akses |
 |----------|----------|------|-------|
-| `owner` | `nari1234` | Owner | Semua fitur |
-| `kasir` | `kasir123` | Karyawan | Kasir POS saja |
+| `owner` | *(set di Code.gs)* | Owner | Semua fitur |
+| `kasir` | *(set di Code.gs)* | Karyawan | Kasir POS saja |
 
 ---
 

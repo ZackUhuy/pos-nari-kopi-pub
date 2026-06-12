@@ -32,7 +32,7 @@ const SHEET_TRANSAKSI = 'sheet_transaksi';
 const SHEET_USERS = 'sheet_users';
 
 // Shared secret antara frontend & backend — GANTI DENGAN STRING RANDOM ANDA
-const API_SECRET = 'NARI-9Rsvmi0kka7kZ3QtCMma7qf4RsQazlPsLQe5OK8TpE';
+const API_SECRET = 'GANTI_DENGAN_SECRET_RANDOM_ANDA';
 
 // Rate limit: max requests per menit per action
 const RATE_LIMIT = 10;
@@ -647,9 +647,10 @@ function setupSheets() {
   var existingData = userSheet.getDataRange().getValues();
   if (existingData.length <= 1) {
     var now = new Date().toISOString();
-    userSheet.appendRow(['owner', hashPassword('nari1234'), 'owner', 'Owner Nari Kopi', now]);
-    userSheet.appendRow(['kasir', hashPassword('kasir123'), 'karyawan', 'Kasir 1', now]);
-    Logger.log('✅ Default users created: owner/nari1234, kasir/kasir123');
+    // GANTI password di bawah sebelum menjalankan setupSheets()
+    userSheet.appendRow(['owner', hashPassword('GANTI_PASSWORD_OWNER'), 'owner', 'Owner Nari Kopi', now]);
+    userSheet.appendRow(['kasir', hashPassword('GANTI_PASSWORD_KASIR'), 'karyawan', 'Kasir 1', now]);
+    Logger.log('✅ Default users created: owner & kasir — Pastikan Anda sudah mengganti password default!');
   }
 
   Logger.log('✅ All sheets created successfully!');
@@ -666,7 +667,8 @@ function testAddMenu() {
 }
 
 function testLogin() {
-  var result = loginUser('owner', 'nari1234');
+  // GANTI dengan username & password yang sudah Anda set di setupSheets()
+  var result = loginUser('owner', 'GANTI_PASSWORD_ANDA');
   Logger.log(JSON.stringify(result));
 }
 
