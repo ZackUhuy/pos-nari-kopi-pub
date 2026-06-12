@@ -339,7 +339,55 @@ function showCheckoutModal() {
           return;
         }
 
-        await processCheckout(selectedMethod, cashReceived);
+        // Show loading state
+        const confirmBtn = container.querySelector('#checkout-confirm');
+        const cancelBtn = container.querySelector('#checkout-cancel');
+        const closeBtn = container.querySelector('#modal-close-btn');
+        const modalBody = container.querySelector('#modal-body');
+        const modalFooter = container.querySelector('#modal-footer');
+
+        // Disable buttons
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        if (closeBtn) closeBtn.style.display = 'none';
+
+        // Show loading overlay in modal body
+        modalBody.innerHTML = `
+          <div class="checkout-loading-overlay">
+            <div class="checkout-spinner"></div>
+            <p class="checkout-loading-text">Memproses pembayaran...</p>
+            <p class="checkout-loading-subtext">Mohon tunggu sebentar</p>
+          </div>
+        `;
+
+        // Hide footer during processing
+        if (modalFooter) modalFooter.style.display = 'none';
+
+        try {
+          await processCheckout(selectedMethod, cashReceived);
+
+          // Show success animation before closing
+          modalBody.innerHTML = `
+            <div class="checkout-loading-overlay">
+              <div class="checkout-success-icon">
+                <svg viewBox="0 0 52 52" class="checkout-checkmark">
+                  <circle class="checkout-checkmark-circle" cx="26" cy="26" r="24" fill="none"/>
+                  <path class="checkout-checkmark-check" fill="none" d="M14 27l7 7 16-16"/>
+                </svg>
+              </div>
+              <p class="checkout-loading-text checkout-success-text">Pembayaran Berhasil!</p>
+              <p class="checkout-loading-subtext">${formatCurrency(totals.totalHarga)}</p>
+            </div>
+          `;
+
+          // Wait for success animation then close
+          await new Promise(resolve => setTimeout(resolve, 1600));
+          closeModal();
+        } catch (err) {
+          // Restore modal on error
+          eventBus.emit('toast', { type: 'error', message: 'Gagal memproses pembayaran!' });
+          closeModal();
+        }
       });
     },
     size: 'md',
@@ -398,8 +446,7 @@ async function processCheckout(metodePembayaran, uangDiterima) {
     }
   }
 
-  // 4. Clear cart and close modal
-  closeModal();
+  // 4. Clear cart (modal closing is handled by the caller now)
   clearCart();
 
   // Close mobile cart panel if open
